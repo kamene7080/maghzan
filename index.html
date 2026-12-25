@@ -583,20 +583,45 @@ const isImg=v=>/^data:image\/png;base64,/.test(v||'');
 /* تصغير صورة اللوجو مع الحفاظ على الخلفية الشفافة */
 async function smallLogo(file){const b=await createImageBitmap(file),k=Math.min(1,128/Math.max(b.width,b.height)),c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(b.width*k));c.height=Math.max(1,Math.round(b.height*k));c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/png')}
+/* كل رقم تحويل مربوط بمحفظة في الخزنة، والربط ده مش بيتنشر للزبون */
+/* الرقم ممكن يكون محفظة عندنا أو محفظة مورد (to_) فيتخصم من حسابه */
+const places=()=>[...PAY,...SUPS.map(([k,n])=>['to_'+k,'محفظة المورد '+n+' (يتخصم من حسابه)'])];
+const walletOf=n=>n&&places().some(p=>p[0]===n.wallet)?n.wallet:'';
+const walletName=k=>(places().find(p=>p[0]===k)||[,''])[1];
+const placeSel=(v,l)=>paySel(v,l).replace('</select>',`<optgroup label="رقم مورد (يتخصم من حسابه)">${SUPS.map(([k,n])=>`<option value="to_${k}" ${v==='to_'+k?'selected':''}>محفظة المورد ${n}</option>`).join('')}</optgroup></select>`);
+const numForm=n=>form(`<h3>${n.id?'تعديل رقم':'رقم جديد'} - ${KIND[n.t]}</h3>${field(n.t==='voda'?'رقم المحفظة':'العنوان أو الرقم','v',n.v,'text','required dir="ltr" maxlength="60"')}${placeSel(walletOf(n)||n.t,'العربون اللي يتحول عليه يروح فين؟')}${foot()}`,
+  async d=>{const all=shop().nums,x={...n,id:n.id||uid(),v:d.v.trim(),wallet:d.method};const ok=await saveShop({nums:n.id?all.map(y=>y.id===n.id?x:y):[...all,x]});if(ok)publish();return ok});
 const KIND={voda:'فودافون كاش',insta:'إنستا باي'};
 const on=(c,t)=>c.nums.filter(n=>n.t===t&&n.on).map(n=>n.v);
 const saveShop=p=>{const{voda,insta,...c}=shop();return save('meta','settings',{...fset(),shopCfg:{...c,...p}})};
 const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'order.html';
 const setsOf=(m,k)=>{const all=Math.floor(left(m)/4);return Math.max(0,tracked(m)?Math.min(all,Math.floor((num(m.colors[k])-soldC(m.id,k))/4)):all)};
 
+/* نسخة صغيرة من صورة المنتج لصفحة الزبون (الأصلية بتفضل زي ما هي عندك) */
+const thumbs=new Map();
+function thumb(src){
+  if(!thumbs.has(src))thumbs.set(src,new Promise(ok=>{const i=new Image();
+    i.onload=()=>{const k=Math.min(1,700/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);const out=c.toDataURL('image/jpeg',.72);ok(out.length<src.length?out:src)};
+    i.onerror=()=>ok(src);i.src=src}));
+  return thumbs.get(src);
+}
+const stamp=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return s.length+'_'+(h>>>0).toString(36)};
+
 /* المتاح: أسماء وصور وأسعار وألوان بس، من غير تكلفة ولا عملاء */
-function catalog(){
-  const c=shop(),out={info:{name:appName(),wa:c.wa,tg:c.tg||'',ig:c.ig||'',tt:c.tt||'',icons:c.icons||{},voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
+async function catalog(){
+  const c=shop(),out={info:{name:appName(),wa:c.wa,tg:c.tg||'',ig:c.ig||'',tt:c.tt||'',icons:c.icons||{},nums:c.nums.filter(n=>n.on).map(n=>({id:n.id,t:n.t,v:n.v})),voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
+  const list=[];
   for(const m of D.models){
     const keys=hasCol(m).length?hasCol(m):COL.map(x=>x[0]).filter(k=>k!=='olive');
     const colors=keys.map(k=>{const x=COL.find(y=>y[0]===k)||[k,k,'#888'];return{k,n:x[1],h:x[2],s:setsOf(m,k)}}).filter(x=>x.s>0);
-    if(colors.length)out['m_'+m.id]={id:m.id,name:m.name,price:c.showPrice?num(m.price):0,img:IMG[m.img]||'',colors,total:Math.max(0,Math.floor(left(m)/4)),shared:!tracked(m),pos:D.models.indexOf(m)};
+    if(!colors.length)continue;
+    let iv='';
+    if(IMG[m.img]){const img=await thumb(IMG[m.img]);iv=stamp(img);out['img_'+m.id]={img}}
+    list.push({id:m.id,name:m.name,price:c.showPrice?num(m.price):0,iv,colors,total:Math.max(0,Math.floor(left(m)/4)),shared:!tracked(m),pos:D.models.indexOf(m)});
   }
+  /* كل الموديلات في مستند واحد، والصور كل واحدة لوحدها */
+  out.list={models:list};
   return out;
 }
 async function publish(){
@@ -605,8 +630,8 @@ async function publish(){
   try{
     const col=fs().collection('public');
     if(!published){published={};(await col.get({source:'server'})).forEach(d=>published[d.id]=d.data().j)}
-    const now=catalog();
-    for(const id in now){const j=JSON.stringify(now[id]);if(published[id]!==j){await col.doc(id).set({j});published[id]=j}}
+    const now=await catalog();
+    for(const id of Object.keys(now).sort((a,b)=>(a==='list')-(b==='list'))){const j=JSON.stringify(now[id]);if(published[id]!==j){await col.doc(id).set({j});published[id]=j}}
     for(const id of Object.keys(published))if(!now[id]){await col.doc(id).delete();delete published[id]}
   }catch(e){published=null;console.warn('publish',e)}
   busy=false;
@@ -637,12 +662,13 @@ V.orders=()=>{
   return head('الطلبات',`<button class="btn" data-a="shopCfg">إعدادات صفحة الزبون</button>`)+
   `<div class="card"><b>لينك الزبون:</b> <a href="${esc(link())}" target="_blank" dir="ltr">${esc(link())}</a><div class="row" style="margin-top:10px"><button class="btn g s" data-a="copyLink">نسخ اللينك</button></div>${c.wa?'':'<p class="bad">اكتب رقم الواتساب من "إعدادات صفحة الزبون" وضيف أرقام التحويل قبل ما تبعت اللينك لحد.</p>'}</div>`+
   `<div class="card"><h3>أرقام التحويل</h3><p class="mu">الزبون بيشوف الأرقام الشغالة بس.</p>${Object.entries(KIND).map(([t,n])=>`<div class="row" style="justify-content:space-between;margin-top:14px"><b>${n}</b><button class="btn s" data-a="numAdd" data-id="${t}">+ رقم جديد</button></div>
-   ${c.nums.filter(x=>x.t===t).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0"><span><b dir="ltr">${esc(x.v)}</b> <span class="tag ${x.on?'ok':'bad'}">${x.on?'شغال':'واقف'}</span></span><span class="row"><button class="btn g s" data-a="numToggle" data-id="${esc(x.id)}">${x.on?'وقّفه':'شغّله'}</button><button class="btn r s" data-a="numDel" data-id="${esc(x.id)}">امسح</button></span></div>`).join('')||'<p class="mu">مفيش أرقام.</p>'}
+   ${c.nums.filter(x=>x.t===t).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0"><span><b dir="ltr">${esc(x.v)}</b> <span class="tag ${x.on?'ok':'bad'}">${x.on?'شغال':'واقف'}</span><br>${walletOf(x)?`<small class="mu">يدخل في: ${esc(walletName(x.wallet))}</small>`:'<small class="bad">مش مربوط بمحفظة، دوس تعديل</small>'}</span><span class="row"><button class="btn g s" data-a="numEdit" data-id="${esc(x.id)}">تعديل</button><button class="btn g s" data-a="numToggle" data-id="${esc(x.id)}">${x.on?'وقّفه':'شغّله'}</button><button class="btn r s" data-a="numDel" data-id="${esc(x.id)}">امسح</button></span></div>`).join('')||'<p class="mu">مفيش أرقام.</p>'}
    ${c.nums.some(x=>x.t===t)&&!on(c,t).length?`<p class="bad">${n} مش هيظهر للزبون، كل أرقامه واقفة.</p>`:''}`).join('')}</div>`+
   `<div class="card"><h3>مواقع التواصل</h3><p class="mu">من هنا تغيّر اللينك واللوجو. الموقع اللي ملوش لينك مش بيظهر للزبون.</p>${Object.entries(SITES).map(([k,n])=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:10px 0"><span class="row">${isImg((c.icons||{})[k])?`<img src="${esc(c.icons[k])}" alt="" style="width:36px;height:36px;object-fit:contain">`:''}<b>${n}</b><span class="mu" dir="ltr">${esc(c[k]||'—')}</span></span><button class="btn g s" data-a="siteEdit" data-id="${k}">تعديل</button></div>`).join('')}</div>`+
   (ORDERS.length?ORDERS.map(o=>{const l=linesOf(o);
     return `<div class="card"><h3>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span></h3><p class="mu">طلب رقم ${esc(o.id.slice(-5))} · ${esc(new Date(o.at).toLocaleString('ar-EG'))} · ${esc(o.address||'')}</p>
     ${l.map(x=>`<p>${esc(full(x))}: <b>${esc(qf(x.qty))}</b> × ${f(x.price)}</p>`).join('')||'<p class="bad">الموديلات دي مش موجودة</p>'}
+    ${c.nums.some(n=>n.id===o.num)?`<p>حوّل على: <b dir="ltr">${esc(c.nums.find(n=>n.id===o.num).v)}</b></p>`:''}
     <p style="margin:8px 0">الإجمالي <b>${f(sumOf(l))}</b> · العربون على <b>${o.method==='insta'?'إنستا':'فودافون كاش'}</b> من <span dir="ltr">${esc(o.from||'—')}</span></p>
     <div class="row">${l.length?`<button class="btn" data-a="orderOk" data-id="${esc(o.id)}">العربون وصل ← اعمل فاتورة</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${esc(waNum(o.phone))}">واتساب</a><button class="btn r" data-a="orderNo" data-id="${esc(o.id)}">امسح الطلب</button></div></div>`}).join('')
   :'<div class="card mu">مفيش طلبات دلوقتي.</div>');
@@ -661,23 +687,28 @@ Object.assign(A,{
       if(d.reset)delete icons[k];
       else if(file){try{icons[k]=await smallLogo(file)}catch(e){el.querySelector('#warn').textContent='الملف ده مش صورة، اختار صورة تانية.';return false}}
       const ok=await saveShop({[k]:(d.v||'').trim(),icons});if(ok)publish();return ok})},
-  numAdd(t){form(`<h3>رقم ${KIND[t]} جديد</h3>${field(t==='voda'?'رقم المحفظة':'العنوان أو الرقم','v','','text','required dir="ltr" maxlength="60"')}${foot()}`,
-    d=>saveShop({nums:[...shop().nums,{id:uid(),t,v:d.v.trim(),on:true}]}))},
+  numAdd(t){numForm({id:'',t,v:'',on:true})},
+  numEdit(id){const n=shop().nums.find(x=>x.id===id);if(n)numForm(n)},
   async numToggle(id){await saveShop({nums:shop().nums.map(n=>n.id===id?{...n,on:!n.on}:n)});publish()},
   async numDel(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد؟';return}await saveShop({nums:shop().nums.filter(n=>n.id!==id)});publish()},
   async orderNo(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد المسح؟';return}await fs().collection('orders').doc(id).delete()},
   orderOk(id){const o=ORDERS.find(x=>x.id===id);if(!o)return;const lines=linesOf(o),t=sumOf(lines);
+    const num_=shop().nums.find(n=>n.id===o.num),wal=walletOf(num_)||(o.method==='insta'?'insta':'voda');
     const short=lines.filter(x=>setsOf(M(x.mid),x.color)*4<x.qty).map(full);
     form(`<h3>تأكيد طلب ${esc(o.name)}</h3><p>الإجمالي <b>${f(t)}</b></p>${short.length?`<p class="bad">خد بالك: المتاح أقل من المطلوب في ${esc(short.join('، '))}</p>`:''}
     <p class="mu">اتأكد من الفلوس في محفظتك الأول، متعتمدش على الصورة.</p>
-    ${field('العربون اللي وصل','paid',shop().deposit||'','number','required min="0"')}${paySel(o.method==='insta'?'insta':'voda','وصل على')}
+    ${field('العربون اللي وصل','paid',shop().deposit||'','number','required min="0"')}${num_?`<p>الزبون اختار يحول على <b dir="ltr">${esc(num_.v)}</b></p>`:''}${placeSel(wal,'العربون راح فين؟')}${field('تاريخ التحويل','pdate',today(),'date','required')}
     <label class="pcs"><input type="checkbox" name="ship"> هيتشحن (افتح الفاتورة أضيف الشحن)</label><p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
       const paid=num(d.paid);if(paid>t){el.querySelector('#warn').textContent='العربون أكبر من الإجمالي.';return false}
       const phone=String(o.phone||'');
       let c=D.customers.find(x=>x.phone&&x.phone===phone)||findCust(o.name),cid=c&&c.id;
       if(!cid){cid=uid();if(!await save('customers',cid,{name:String(o.name).trim().slice(0,60),phone,address:String(o.address||'').slice(0,150),note:'من صفحة الطلبات'}))return false}
       const last=sorted().find(v=>num(v.no)),nid=uid(),date=today();
-      if(!await save('invoices',nid,{at:Date.now(),no:String(last?num(last.no)+1:1),date,cid,lines,seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:paid?[{date,amount:paid,method:d.method}]:[]}))return false;
+      const sup=d.method.startsWith('to_'),pdate=d.pdate||date;
+      const inv={at:Date.now(),no:String(last?num(last.no)+1:1),date,cid,lines,seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:paid&&!sup?[{date:pdate,amount:paid,method:d.method}]:[]};
+      if(!await save('invoices',nid,inv))return false;
+      /* رقم مورد: الفلوس متدخلش الخزنة، بتتخصم من اللي علينا ليه */
+      if(paid&&sup&&!await payInvoices([{...inv,id:nid}],{method:d.method,amount:paid,date:pdate},String(o.name).trim().slice(0,60)+(num_?' على رقم '+num_.v:'')))return false;
       await fs().collection('orders').doc(id).delete();
       if(d.ship)setTimeout(()=>A.newInv(nid),300);
       return true})}
