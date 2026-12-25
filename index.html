@@ -569,5 +569,96 @@ const fail=()=>$('#main').innerHTML='<div class="card">تعذر تحميل ال�
  Object.keys(D).forEach(c=>db.collection(c).onSnapshot(s=>{D[c]=s.docs.map(d=>({id:d.id,...d.data()}));ready.add(c);if(ready.size===6)clearTimeout(t);render()},fail));
 })();
 </script>
+<script>
+/* صفحة الطلبات (النسخة الأونلاين بس): بتنشر المتاح للزبون وتستقبل طلباته */
+(()=>{
+const fs=()=>firebase.firestore();
+let ORDERS=[],started=false,published=null,busy=false;
+const shop=()=>({open:true,wa:'',voda:'',insta:'',deposit:0,showPrice:true,...(fset().shopCfg||{})});
+const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'order.html';
+const setsOf=(m,k)=>{const all=Math.floor(left(m)/4);return Math.max(0,tracked(m)?Math.min(all,Math.floor((num(m.colors[k])-soldC(m.id,k))/4)):all)};
+
+/* المتاح: أسماء وصور وأسعار وألوان بس، من غير تكلفة ولا عملاء */
+function catalog(){
+  const c=shop(),out={info:{name:appName(),wa:c.wa,voda:c.voda,insta:c.insta,deposit:num(c.deposit),open:!!c.open}};
+  for(const m of D.models){
+    const keys=hasCol(m).length?hasCol(m):COL.map(x=>x[0]).filter(k=>k!=='olive');
+    const colors=keys.map(k=>{const x=COL.find(y=>y[0]===k)||[k,k,'#888'];return{k,n:x[1],h:x[2],s:setsOf(m,k)}}).filter(x=>x.s>0);
+    if(colors.length)out['m_'+m.id]={id:m.id,name:m.name,price:c.showPrice?num(m.price):0,img:IMG[m.img]||'',colors,pos:D.models.indexOf(m)};
+  }
+  return out;
+}
+async function publish(){
+  if(busy||ready.size<6||!firebase.auth().currentUser)return;
+  busy=true;
+  try{
+    const col=fs().collection('public');
+    if(!published){published={};(await col.get({source:'server'})).forEach(d=>published[d.id]=d.data().j)}
+    const now=catalog();
+    for(const id in now){const j=JSON.stringify(now[id]);if(published[id]!==j){await col.doc(id).set({j});published[id]=j}}
+    for(const id of Object.keys(published))if(!now[id]){await col.doc(id).delete();delete published[id]}
+  }catch(e){published=null;console.warn('publish',e)}
+  busy=false;
+}
+function listen(){
+  if(started||!firebase.auth().currentUser)return;
+  started=true;
+  fs().collection('orders').onSnapshot(q=>{
+    const list=[];
+    q.forEach(d=>{try{const o=JSON.parse(d.data().j);list.push({...o,id:d.id,at:num(d.data().at)})}catch(e){}});
+    ORDERS=list.sort((a,b)=>b.at-a.at);
+    PAGES.find(p=>p[0]==='orders')[1]='الطلبات'+(ORDERS.length?' ('+ORDERS.length+')':'');
+    render();
+  },()=>{started=false});
+}
+setInterval(()=>{if(ready.size===6){listen();publish()}},3000);
+
+/* الطلب جاي من الزبون: السعر والألوان بناخدها من المخزن مش من الطلب */
+const linesOf=o=>(Array.isArray(o.items)?o.items:[]).map(i=>{const m=D.models.find(x=>x.id===i.mid),qty=Math.min(1000,Math.floor(num(i.sets)))*4;
+  return m&&qty>0&&COL.some(c=>c[0]===i.color)?{mid:m.id,color:i.color,qty,price:num(m.price),cost:num(m.cost)}:null}).filter(Boolean);
+const sumOf=l=>sum(l,x=>x.qty*x.price);
+const waNum=p=>{p=String(p||'').replace(/\D/g,'');return p.startsWith('0')?'2'+p:p};
+
+document.head.insertAdjacentHTML('beforeend','<style>@media(max-width:760px){#nav{overflow-x:auto}#nav button{flex:1 0 auto;min-width:54px}}</style>');
+PAGES.splice(1,0,['orders','الطلبات','doc']);
+V.orders=()=>{
+  const c=shop();
+  return head('الطلبات',`<button class="btn" data-a="shopCfg">إعدادات صفحة الزبون</button>`)+
+  `<div class="card"><b>لينك الزبون:</b> <a href="${esc(link())}" target="_blank" dir="ltr">${esc(link())}</a><div class="row" style="margin-top:10px"><button class="btn g s" data-a="copyLink">نسخ اللينك</button></div>${c.wa?'':'<p class="bad">اكتب رقم الواتساب وأرقام التحويل من "إعدادات صفحة الزبون" قبل ما تبعت اللينك لحد.</p>'}</div>`+
+  (ORDERS.length?ORDERS.map(o=>{const l=linesOf(o);
+    return `<div class="card"><h3>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span></h3><p class="mu">طلب رقم ${esc(o.id.slice(-5))} · ${esc(new Date(o.at).toLocaleString('ar-EG'))} · ${esc(o.address||'')}</p>
+    ${l.map(x=>`<p>${esc(full(x))}: <b>${esc(qf(x.qty))}</b> × ${f(x.price)}</p>`).join('')||'<p class="bad">الموديلات دي مش موجودة</p>'}
+    <p style="margin:8px 0">الإجمالي <b>${f(sumOf(l))}</b> · العربون على <b>${o.method==='insta'?'إنستا':'فودافون كاش'}</b> من <span dir="ltr">${esc(o.from||'—')}</span></p>
+    <div class="row">${l.length?`<button class="btn" data-a="orderOk" data-id="${esc(o.id)}">العربون وصل ← اعمل فاتورة</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${esc(waNum(o.phone))}">واتساب</a><button class="btn r" data-a="orderNo" data-id="${esc(o.id)}">امسح الطلب</button></div></div>`}).join('')
+  :'<div class="card mu">مفيش طلبات دلوقتي.</div>');
+};
+Object.assign(A,{
+  copyLink(){navigator.clipboard.writeText(link()).then(()=>toast('اتنسخ'),()=>toast('انسخه بإيدك'))},
+  shopCfg(){const c=shop();form(`<h3>إعدادات صفحة الزبون</h3>
+    ${field('رقم الواتساب بتاعك','wa',c.wa,'text','required dir="ltr"')}${field('رقم فودافون كاش','voda',c.voda,'text','dir="ltr"')}${field('عنوان إنستا باي','insta',c.insta,'text','dir="ltr"')}
+    ${field('العربون المطلوب (جنيه)','deposit',c.deposit,'number','min="0"')}
+    <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
+    <label class="pcs"><input type="checkbox" name="open" ${c.open?'checked':''}> استقبل طلبات</label>${foot()}`,
+    d=>save('meta','settings',{...fset(),shopCfg:{wa:d.wa.trim(),voda:(d.voda||'').trim(),insta:(d.insta||'').trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open}}))},
+  async orderNo(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد المسح؟';return}await fs().collection('orders').doc(id).delete()},
+  orderOk(id){const o=ORDERS.find(x=>x.id===id);if(!o)return;const lines=linesOf(o),t=sumOf(lines);
+    const short=lines.filter(x=>setsOf(M(x.mid),x.color)*4<x.qty).map(full);
+    form(`<h3>تأكيد طلب ${esc(o.name)}</h3><p>الإجمالي <b>${f(t)}</b></p>${short.length?`<p class="bad">خد بالك: المتاح أقل من المطلوب في ${esc(short.join('، '))}</p>`:''}
+    <p class="mu">اتأكد من الفلوس في محفظتك الأول، متعتمدش على الصورة.</p>
+    ${field('العربون اللي وصل','paid',shop().deposit||'','number','required min="0"')}${paySel(o.method==='insta'?'insta':'voda','وصل على')}
+    <label class="pcs"><input type="checkbox" name="ship"> هيتشحن (افتح الفاتورة أضيف الشحن)</label><p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
+      const paid=num(d.paid);if(paid>t){el.querySelector('#warn').textContent='العربون أكبر من الإجمالي.';return false}
+      const phone=String(o.phone||'');
+      let c=D.customers.find(x=>x.phone&&x.phone===phone)||findCust(o.name),cid=c&&c.id;
+      if(!cid){cid=uid();if(!await save('customers',cid,{name:String(o.name).trim().slice(0,60),phone,address:String(o.address||'').slice(0,150),note:'من صفحة الطلبات'}))return false}
+      const last=sorted().find(v=>num(v.no)),nid=uid(),date=today();
+      if(!await save('invoices',nid,{at:Date.now(),no:String(last?num(last.no)+1:1),date,cid,lines,seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:paid?[{date,amount:paid,method:d.method}]:[]}))return false;
+      await fs().collection('orders').doc(id).delete();
+      if(d.ship)setTimeout(()=>A.newInv(nid),300);
+      return true})}
+});
+render();
+})();
+</script>
 </body>
 </html>
