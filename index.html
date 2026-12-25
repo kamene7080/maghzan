@@ -574,17 +574,23 @@ const fail=()=>$('#main').innerHTML='<div class="card">تعذر تحميل ال�
 (()=>{
 const fs=()=>firebase.firestore();
 let ORDERS=[],started=false,published=null,busy=false;
-const shop=()=>({open:true,wa:'',voda:'',insta:'',deposit:0,showPrice:true,...(fset().shopCfg||{})});
+const shop=()=>{const c={open:true,wa:'',deposit:0,showPrice:true,...(fset().shopCfg||{})};
+  /* كانت رقم واحد لكل طريقة، بقت قايمة */
+  c.wa=c.wa||'01030518271';
+  c.nums=c.nums||['voda','insta'].filter(t=>c[t]).map(t=>({id:t,t,v:c[t],on:true}));return c};
+const KIND={voda:'فودافون كاش',insta:'إنستا باي'};
+const on=(c,t)=>c.nums.filter(n=>n.t===t&&n.on).map(n=>n.v);
+const saveShop=p=>{const{voda,insta,...c}=shop();return save('meta','settings',{...fset(),shopCfg:{...c,...p}})};
 const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'order.html';
 const setsOf=(m,k)=>{const all=Math.floor(left(m)/4);return Math.max(0,tracked(m)?Math.min(all,Math.floor((num(m.colors[k])-soldC(m.id,k))/4)):all)};
 
 /* المتاح: أسماء وصور وأسعار وألوان بس، من غير تكلفة ولا عملاء */
 function catalog(){
-  const c=shop(),out={info:{name:appName(),wa:c.wa,voda:c.voda,insta:c.insta,deposit:num(c.deposit),open:!!c.open}};
+  const c=shop(),out={info:{name:appName(),wa:c.wa,voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
   for(const m of D.models){
     const keys=hasCol(m).length?hasCol(m):COL.map(x=>x[0]).filter(k=>k!=='olive');
     const colors=keys.map(k=>{const x=COL.find(y=>y[0]===k)||[k,k,'#888'];return{k,n:x[1],h:x[2],s:setsOf(m,k)}}).filter(x=>x.s>0);
-    if(colors.length)out['m_'+m.id]={id:m.id,name:m.name,price:c.showPrice?num(m.price):0,img:IMG[m.img]||'',colors,pos:D.models.indexOf(m)};
+    if(colors.length)out['m_'+m.id]={id:m.id,name:m.name,price:c.showPrice?num(m.price):0,img:IMG[m.img]||'',colors,total:Math.max(0,Math.floor(left(m)/4)),shared:!tracked(m),pos:D.models.indexOf(m)};
   }
   return out;
 }
@@ -624,7 +630,10 @@ PAGES.splice(1,0,['orders','الطلبات','doc']);
 V.orders=()=>{
   const c=shop();
   return head('الطلبات',`<button class="btn" data-a="shopCfg">إعدادات صفحة الزبون</button>`)+
-  `<div class="card"><b>لينك الزبون:</b> <a href="${esc(link())}" target="_blank" dir="ltr">${esc(link())}</a><div class="row" style="margin-top:10px"><button class="btn g s" data-a="copyLink">نسخ اللينك</button></div>${c.wa?'':'<p class="bad">اكتب رقم الواتساب وأرقام التحويل من "إعدادات صفحة الزبون" قبل ما تبعت اللينك لحد.</p>'}</div>`+
+  `<div class="card"><b>لينك الزبون:</b> <a href="${esc(link())}" target="_blank" dir="ltr">${esc(link())}</a><div class="row" style="margin-top:10px"><button class="btn g s" data-a="copyLink">نسخ اللينك</button></div>${c.wa?'':'<p class="bad">اكتب رقم الواتساب من "إعدادات صفحة الزبون" وضيف أرقام التحويل قبل ما تبعت اللينك لحد.</p>'}</div>`+
+  `<div class="card"><h3>أرقام التحويل</h3><p class="mu">الزبون بيشوف الأرقام الشغالة بس.</p>${Object.entries(KIND).map(([t,n])=>`<div class="row" style="justify-content:space-between;margin-top:14px"><b>${n}</b><button class="btn s" data-a="numAdd" data-id="${t}">+ رقم جديد</button></div>
+   ${c.nums.filter(x=>x.t===t).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0"><span><b dir="ltr">${esc(x.v)}</b> <span class="tag ${x.on?'ok':'bad'}">${x.on?'شغال':'واقف'}</span></span><span class="row"><button class="btn g s" data-a="numToggle" data-id="${esc(x.id)}">${x.on?'وقّفه':'شغّله'}</button><button class="btn r s" data-a="numDel" data-id="${esc(x.id)}">امسح</button></span></div>`).join('')||'<p class="mu">مفيش أرقام.</p>'}
+   ${c.nums.some(x=>x.t===t)&&!on(c,t).length?`<p class="bad">${n} مش هيظهر للزبون، كل أرقامه واقفة.</p>`:''}`).join('')}</div>`+
   (ORDERS.length?ORDERS.map(o=>{const l=linesOf(o);
     return `<div class="card"><h3>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span></h3><p class="mu">طلب رقم ${esc(o.id.slice(-5))} · ${esc(new Date(o.at).toLocaleString('ar-EG'))} · ${esc(o.address||'')}</p>
     ${l.map(x=>`<p>${esc(full(x))}: <b>${esc(qf(x.qty))}</b> × ${f(x.price)}</p>`).join('')||'<p class="bad">الموديلات دي مش موجودة</p>'}
@@ -635,11 +644,15 @@ V.orders=()=>{
 Object.assign(A,{
   copyLink(){navigator.clipboard.writeText(link()).then(()=>toast('اتنسخ'),()=>toast('انسخه بإيدك'))},
   shopCfg(){const c=shop();form(`<h3>إعدادات صفحة الزبون</h3>
-    ${field('رقم الواتساب بتاعك','wa',c.wa,'text','required dir="ltr"')}${field('رقم فودافون كاش','voda',c.voda,'text','dir="ltr"')}${field('عنوان إنستا باي','insta',c.insta,'text','dir="ltr"')}
+    ${field('رقم الواتساب بتاعك','wa',c.wa,'text','required dir="ltr"')}
     ${field('العربون المطلوب (جنيه)','deposit',c.deposit,'number','min="0"')}
     <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
     <label class="pcs"><input type="checkbox" name="open" ${c.open?'checked':''}> استقبل طلبات</label>${foot()}`,
-    d=>save('meta','settings',{...fset(),shopCfg:{wa:d.wa.trim(),voda:(d.voda||'').trim(),insta:(d.insta||'').trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open}}))},
+    d=>saveShop({wa:d.wa.trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open}))},
+  numAdd(t){form(`<h3>رقم ${KIND[t]} جديد</h3>${field(t==='voda'?'رقم المحفظة':'العنوان أو الرقم','v','','text','required dir="ltr" maxlength="60"')}${foot()}`,
+    d=>saveShop({nums:[...shop().nums,{id:uid(),t,v:d.v.trim(),on:true}]}))},
+  async numToggle(id){await saveShop({nums:shop().nums.map(n=>n.id===id?{...n,on:!n.on}:n)});publish()},
+  async numDel(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد؟';return}await saveShop({nums:shop().nums.filter(n=>n.id!==id)});publish()},
   async orderNo(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد المسح؟';return}await fs().collection('orders').doc(id).delete()},
   orderOk(id){const o=ORDERS.find(x=>x.id===id);if(!o)return;const lines=linesOf(o),t=sumOf(lines);
     const short=lines.filter(x=>setsOf(M(x.mid),x.color)*4<x.qty).map(full);
