@@ -578,6 +578,11 @@ const shop=()=>{const c={open:true,wa:'',deposit:0,showPrice:true,...(fset().sho
   /* كانت رقم واحد لكل طريقة، بقت قايمة */
   c.wa=c.wa||'01030518271';
   c.nums=c.nums||['voda','insta'].filter(t=>c[t]).map(t=>({id:t,t,v:c[t],on:true}));return c};
+const SITES={wa:'واتساب',tg:'تيليجرام',ig:'إنستجرام',tt:'تيك توك'};
+const isImg=v=>/^data:image\/png;base64,/.test(v||'');
+/* تصغير صورة اللوجو مع الحفاظ على الخلفية الشفافة */
+async function smallLogo(file){const b=await createImageBitmap(file),k=Math.min(1,128/Math.max(b.width,b.height)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(b.width*k));c.height=Math.max(1,Math.round(b.height*k));c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/png')}
 const KIND={voda:'فودافون كاش',insta:'إنستا باي'};
 const on=(c,t)=>c.nums.filter(n=>n.t===t&&n.on).map(n=>n.v);
 const saveShop=p=>{const{voda,insta,...c}=shop();return save('meta','settings',{...fset(),shopCfg:{...c,...p}})};
@@ -586,7 +591,7 @@ const setsOf=(m,k)=>{const all=Math.floor(left(m)/4);return Math.max(0,tracked(m
 
 /* المتاح: أسماء وصور وأسعار وألوان بس، من غير تكلفة ولا عملاء */
 function catalog(){
-  const c=shop(),out={info:{name:appName(),wa:c.wa,voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
+  const c=shop(),out={info:{name:appName(),wa:c.wa,tg:c.tg||'',ig:c.ig||'',tt:c.tt||'',icons:c.icons||{},voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
   for(const m of D.models){
     const keys=hasCol(m).length?hasCol(m):COL.map(x=>x[0]).filter(k=>k!=='olive');
     const colors=keys.map(k=>{const x=COL.find(y=>y[0]===k)||[k,k,'#888'];return{k,n:x[1],h:x[2],s:setsOf(m,k)}}).filter(x=>x.s>0);
@@ -634,6 +639,7 @@ V.orders=()=>{
   `<div class="card"><h3>أرقام التحويل</h3><p class="mu">الزبون بيشوف الأرقام الشغالة بس.</p>${Object.entries(KIND).map(([t,n])=>`<div class="row" style="justify-content:space-between;margin-top:14px"><b>${n}</b><button class="btn s" data-a="numAdd" data-id="${t}">+ رقم جديد</button></div>
    ${c.nums.filter(x=>x.t===t).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0"><span><b dir="ltr">${esc(x.v)}</b> <span class="tag ${x.on?'ok':'bad'}">${x.on?'شغال':'واقف'}</span></span><span class="row"><button class="btn g s" data-a="numToggle" data-id="${esc(x.id)}">${x.on?'وقّفه':'شغّله'}</button><button class="btn r s" data-a="numDel" data-id="${esc(x.id)}">امسح</button></span></div>`).join('')||'<p class="mu">مفيش أرقام.</p>'}
    ${c.nums.some(x=>x.t===t)&&!on(c,t).length?`<p class="bad">${n} مش هيظهر للزبون، كل أرقامه واقفة.</p>`:''}`).join('')}</div>`+
+  `<div class="card"><h3>مواقع التواصل</h3><p class="mu">من هنا تغيّر اللينك واللوجو. الموقع اللي ملوش لينك مش بيظهر للزبون.</p>${Object.entries(SITES).map(([k,n])=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:10px 0"><span class="row">${isImg((c.icons||{})[k])?`<img src="${esc(c.icons[k])}" alt="" style="width:36px;height:36px;object-fit:contain">`:''}<b>${n}</b><span class="mu" dir="ltr">${esc(c[k]||'—')}</span></span><button class="btn g s" data-a="siteEdit" data-id="${k}">تعديل</button></div>`).join('')}</div>`+
   (ORDERS.length?ORDERS.map(o=>{const l=linesOf(o);
     return `<div class="card"><h3>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span></h3><p class="mu">طلب رقم ${esc(o.id.slice(-5))} · ${esc(new Date(o.at).toLocaleString('ar-EG'))} · ${esc(o.address||'')}</p>
     ${l.map(x=>`<p>${esc(full(x))}: <b>${esc(qf(x.qty))}</b> × ${f(x.price)}</p>`).join('')||'<p class="bad">الموديلات دي مش موجودة</p>'}
@@ -646,9 +652,15 @@ Object.assign(A,{
   shopCfg(){const c=shop();form(`<h3>إعدادات صفحة الزبون</h3>
     ${field('رقم الواتساب بتاعك','wa',c.wa,'text','required dir="ltr"')}
     ${field('العربون المطلوب (جنيه)','deposit',c.deposit,'number','min="0"')}
-    <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
+        <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
     <label class="pcs"><input type="checkbox" name="open" ${c.open?'checked':''}> استقبل طلبات</label>${foot()}`,
     d=>saveShop({wa:d.wa.trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open}))},
+  siteEdit(k){const c=shop(),has=isImg((c.icons||{})[k]);form(`<h3>${SITES[k]}</h3>${field(k==='wa'?'رقم الواتساب':'لينك الصفحة أو اسم المستخدم','v',c[k]||'','text',k==='wa'?'required dir="ltr"':'dir="ltr"')}
+    <label>صورة اللوجو (لو عاوز تغيّرها)<input type="file" name="logo" accept="image/*"></label>${has?'<label class="pcs"><input type="checkbox" name="reset"> رجّع الأيقونة العادية</label>':''}<p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
+      const icons={...(shop().icons||{})},file=el.querySelector('[name=logo]').files[0];
+      if(d.reset)delete icons[k];
+      else if(file){try{icons[k]=await smallLogo(file)}catch(e){el.querySelector('#warn').textContent='الملف ده مش صورة، اختار صورة تانية.';return false}}
+      const ok=await saveShop({[k]:(d.v||'').trim(),icons});if(ok)publish();return ok})},
   numAdd(t){form(`<h3>رقم ${KIND[t]} جديد</h3>${field(t==='voda'?'رقم المحفظة':'العنوان أو الرقم','v','','text','required dir="ltr" maxlength="60"')}${foot()}`,
     d=>saveShop({nums:[...shop().nums,{id:uid(),t,v:d.v.trim(),on:true}]}))},
   async numToggle(id){await saveShop({nums:shop().nums.map(n=>n.id===id?{...n,on:!n.on}:n)});publish()},
