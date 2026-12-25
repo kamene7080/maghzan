@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اطلب أونلاين</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',Tahoma,system-ui,sans-serif;background:#f4f5fb;color:#111827;padding-bottom:90px}
+header{background:linear-gradient(135deg,#1e1b4b,#4c1d95);color:#fff;padding:18px;text-align:center}
+main{max-width:720px;margin:auto;padding:14px}
+.card{background:#fff;border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 4px 16px #0000000d}
+.card img{width:100%;max-height:340px;object-fit:contain;border-radius:12px;background:#f3f4f6;margin-bottom:10px}
+.price{color:#4f46e5;font-weight:700}
+.c{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid #eee}
+.dot{display:inline-block;width:18px;height:18px;border-radius:50%;margin-inline-end:8px;vertical-align:middle;border:1px solid #0002}
+.st button{width:36px;height:36px;border-radius:10px;border:1px solid #ddd;background:#fff;font-size:20px}
+.st b{display:inline-block;width:34px;text-align:center}
+input,select{width:100%;padding:11px;border:1px solid #ddd;border-radius:10px;font:inherit;margin:4px 0 10px}
+.btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:#4f46e5;color:#fff;font:inherit;font-weight:700;text-align:center;text-decoration:none;margin-top:8px}
+.wa{background:#16a34a}
+.bar{position:fixed;bottom:0;right:0;left:0;background:#fff;box-shadow:0 -4px 16px #0001;padding:10px 14px}
+.mu{color:#6b7280;font-size:14px}.bad{color:#dc2626}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1 id="title">...</h1><p>اختار الموديل والألوان. الثري = 4 قطع نفس اللون بأربع مقاسات</p></header>
+<main id="main"><div class="card">جاري تحميل الموجود…</div></main>
+<div class="bar" id="bar" hidden><button class="btn" id="go"></button></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const $=s=>document.querySelector(s),num=v=>Number(v)||0,f=n=>Math.round(n).toLocaleString('en-US');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+firebase.initializeApp({apiKey:"AIzaSyD0XiclAFpNZKTmZ0ND3ViayQ1vWwXXE4Q",authDomain:"maghzn.firebaseapp.com",projectId:"maghzn",appId:"1:291075742454:web:24a74ceee472aac5f86ad7"});
+const db=firebase.firestore(),cart={};let info={},models=[],sending=false;
+const key=(m,c)=>m+'|'+c;
+const items=()=>models.flatMap(m=>m.colors.filter(c=>cart[key(m.id,c.k)]).map(c=>({m,c,sets:cart[key(m.id,c.k)]})));
+const total=()=>items().reduce((a,i)=>a+i.sets*4*i.m.price,0);
+const bar=()=>{const n=items().reduce((a,i)=>a+i.sets,0);$('#bar').hidden=!n||!!$('#form');$('#go').textContent=`اطلب ${n} ثري`+(total()?` · ${f(total())} جنيه`:'')};
+function list(){
+  $('#main').innerHTML=info.open===false?'<div class="card">الطلبات مقفولة دلوقتي.</div>':models.map(m=>`<div class="card">${/^data:image\//.test(m.img)?`<img src="${esc(m.img)}" alt="">`:''}<h3>${esc(m.name)}</h3>${m.price?`<p class="price">${f(m.price)} جنيه للقطعة · الثري ${f(m.price*4)}</p>`:''}
+  ${m.colors.map(c=>`<div class="c"><span><span class="dot" style="background:${esc(c.h)}"></span>${esc(c.n)}</span><span class="st" data-k="${esc(key(m.id,c.k))}" data-max="${num(c.s)}"><button data-d="1">+</button><b>${cart[key(m.id,c.k)]||0}</b><button data-d="-1">−</button></span></div>`).join('')}</div>`).join('')||'<div class="card">مفيش موديلات متاحة دلوقتي.</div>';
+  bar();
+}
+function checkout(){
+  $('#main').innerHTML=`<form class="card" id="form"><h3>طلبك</h3>${items().map(i=>`<p>${esc(i.m.name)} - ${esc(i.c.n)}: <b>${i.sets} ثري</b></p>`).join('')}
+  ${total()?`<p class="price">الإجمالي ${f(total())} جنيه</p>`:''}
+  <label>الاسم<input name="name" required maxlength="60"></label>
+  <label>رقم الموبايل<input name="phone" required inputmode="tel" dir="ltr" pattern="01[0-9]{9}" title="11 رقم يبدأ بـ 01" maxlength="11"></label>
+  <label>العنوان<input name="address" required maxlength="150"></label>
+  <label>هتحول العربون إزاي؟<select name="method">${info.voda?'<option value="voda">فودافون كاش</option>':''}${info.insta?'<option value="insta">إنستا باي</option>':''}</select></label>
+  <label>الرقم أو الحساب اللي هتحول منه<input name="from" dir="ltr" maxlength="60"></label>
+  <p class="bad" id="err"></p><button class="btn">ابعت الطلب</button><button class="btn" type="button" id="back" style="background:#6b7280">رجوع</button></form>`;
+  bar();scrollTo(0,0);
+  $('#back').onclick=list;
+  $('#form').onsubmit=async e=>{
+    e.preventDefault();if(sending)return;sending=true;
+    const d=Object.fromEntries(new FormData(e.target)),picked=items();
+    const order={name:d.name.trim(),phone:d.phone.trim(),address:d.address.trim(),method:d.method||'voda',from:(d.from||'').trim(),items:picked.map(i=>({mid:i.m.id,color:i.c.k,sets:i.sets}))};
+    const ref=db.collection('orders').doc();
+    try{
+      await Promise.race([ref.set({j:JSON.stringify(order),at:Date.now()}),new Promise((_,no)=>setTimeout(no,20000))]);
+      done(order,picked,ref.id.slice(-5));
+    }catch(x){$('#err').textContent='الطلب متبعتش. اتأكد من النت وجرب تاني.'}
+    sending=false;
+  };
+}
+function done(o,picked,no){
+  const to=o.method==='insta'?info.insta:info.voda,name=o.method==='insta'?'إنستا باي':'فودافون كاش';
+  const text=`طلب رقم ${no}\nالاسم: ${o.name}\n`+picked.map(i=>`${i.m.name} - ${i.c.n}: ${i.sets} ثري`).join('\n')+'\nهبعت صورة تحويل العربون.';
+  let wa=String(info.wa||'').replace(/\D/g,'');if(wa.startsWith('0'))wa='2'+wa;
+  for(const k in cart)delete cart[k];
+  $('#main').innerHTML=`<div class="card"><h3>طلبك وصل ✅ رقم ${esc(no)}</h3>
+  <p style="margin:10px 0">${info.deposit?`حول العربون <b>${f(info.deposit)} جنيه</b>`:'حول العربون'} على ${name}:</p>
+  <h2 dir="ltr" style="text-align:center">${esc(to||'—')}</h2>
+  <p class="mu" style="margin:10px 0">وبعدين ابعت صورة التحويل على الواتساب. الطلب بيتأكد بعد ما العربون يوصل.</p>
+  <a class="btn wa" href="https://wa.me/${esc(wa)}?text=${encodeURIComponent(text)}">ابعت على واتساب</a></div>`;
+  bar();scrollTo(0,0);
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-d]');if(!b)return;
+  const s=b.parentElement,k=s.dataset.k,v=Math.max(0,Math.min(num(s.dataset.max),(cart[k]||0)+num(b.dataset.d)));
+  if(v)cart[k]=v;else delete cart[k];
+  s.querySelector('b').textContent=v;bar();
+});
+$('#go').onclick=checkout;
+db.collection('public').get().then(q=>{
+  q.forEach(d=>{try{const x=JSON.parse(d.data().j);if(d.id==='info')info=x;else models.push(x)}catch(e){}});
+  models.sort((a,b)=>a.pos-b.pos);
+  $('#title').textContent=info.name||'اطلب أونلاين';document.title=$('#title').textContent;list();
+}).catch(()=>$('#main').innerHTML='<div class="card">تعذر تحميل الموجود. افتح الصفحة تاني.</div>');
+</script>
+</body>
+</html>
