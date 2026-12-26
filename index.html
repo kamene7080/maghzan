@@ -419,7 +419,7 @@ newInv(id){const old=D.invoices.find(x=>x.id===id);
  ${custInput(old?C(old.cid).name:'')}
  <div id="lines">${(groups.length?groups:[{q:{}}]).map(g=>line(g)).join('')}</div><button type="button" class="btn g s" data-a="addLine">+ موديل تاني</button>
  <p style="margin:12px 0;font-size:18px">الإجمالي: <b id="tot">0</b></p>
- ${old?'':field('المدفوع الآن','paid',0,'number','min="0"')+paySel('cash','طريقة دفع المبلغ ده')}
+ ${old?'':field('المدفوع الآن','paid',0,'number','min="0"')+paySelSup()}
  <label>التسليم<select name="delivery" ${old&&old.ship&&old.ship.status!=='pending'?'disabled':''}><option value="">تسليم مباشر</option><option value="ship" ${old&&old.ship?'selected':''}>شركة شحن</option></select></label>
  <div id="shipf" ${old&&old.ship&&old.ship.status==='pending'?'':'hidden'}><label>اسم شركة الشحن<input name="company" list="companies" value="${esc(old&&old.ship?old.ship.company:'')}"></label><datalist id="companies">${[...new Set(D.invoices.filter(v=>v.ship).map(v=>v.ship.company))].map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
  ${field('رقم البوليصة (لو لسه المندوب مجاش سيبه فاضي)','bill',old&&old.ship?old.ship.bill:'')}<label class="pcs"><input type="checkbox" name="addFee" ${old&&old.ship&&old.ship.add?'checked':''}> أزود مصاريف الشحن على العميل</label><div id="feebox" ${old&&old.ship&&old.ship.add?'':'hidden'}>${field('مصاريف الشحن (بتتحسب لوحدها)','shipAdd',old&&old.ship&&old.ship.add||'','number',`min="0" ${old&&old.ship&&old.ship.add?'data-manual="1"':''}`)}</div><p style="margin:8px 0;font-size:18px">مبلغ البوليصة: <b id="billtot">0</b></p></div><p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
@@ -439,7 +439,10 @@ newInv(id){const old=D.invoices.find(x=>x.id===id);
      if(bill&&D.invoices.some(v=>v.id!==id&&v.ship&&v.ship.bill===bill&&v.ship.company===company)){el.querySelector('#warn').textContent='رقم البوليصة ده متسجل قبل كده.';return false}
      ship={...(old&&old.ship),company,bill,amount:0,add:d.addFee?num(d.shipAdd):0,status:'pending'}}}
    const cid=await custId(d.cname);if(!cid)return false;
-  return save('invoices',old?id:uid(),{at:old?old.at||new Date(old.date+'T00:00').getTime():Date.now(),no:d.no.trim(),date:d.date,cid,lines,seq:old?old.seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:old?old.payments:pd?[{date:d.date,amount:pd,method:d.method}]:[],...(ship?{ship}:{})})});
+  /* العميل حول للمورد على طول: تتخصم من حساب المورد */
+   const sup=!old&&pd&&d.method.startsWith('to_')?d.method.slice(3):'',link=sup?uid():'';
+   if(sup&&!await save('cash',link,{kind:'supplier',sup,method:'direct',note:'تحويل من العميل '+d.cname.trim(),amount:pd,date:d.date,at:Date.now()}))return false;
+  return save('invoices',old?id:uid(),{at:old?old.at||new Date(old.date+'T00:00').getTime():Date.now(),no:d.no.trim(),date:d.date,cid,lines,seq:old?old.seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:old?old.payments:pd?[{date:d.date,amount:pd,method:sup?'direct':d.method,...(sup?{link}:{})}]:[],...(ship?{ship}:{})})});
  recalc()},
 addLine(){const r=$('.line');if(!r){A.newInv();return}const n=r.cloneNode(true);n.querySelector('select').value='';n.querySelector('[name=price]').value='';n.querySelector('.cq').innerHTML=colorInputs('');n.querySelector('.pc').checked=false;$('#lines').append(n)},
 rmLine(id,el){if(document.querySelectorAll('.line').length>1){el.closest('.line').remove();recalc()}},
