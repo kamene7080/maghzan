@@ -156,10 +156,11 @@ const returned=v=>!!v.ship&&v.ship.status==='returned', pending=v=>!!v.ship&&v.s
 const act=v=>returned(v)?[]:v.lines;
 const shipAmt=v=>v.ship.amount||Math.max(0,rest(v));
 const addOf=v=>returned(v)?0:(v.ship&&v.ship.add)||0;
-const total=v=>addOf(v)+(returned(v)?0:v.old||0)+act(v).reduce((a,l)=>a+l.qty*l.price,0);
+const discOf=v=>returned(v)?0:num(v.disc);
+const total=v=>addOf(v)+(returned(v)?0:v.old||0)+act(v).reduce((a,l)=>a+l.qty*l.price,0)-discOf(v);
 const paid=v=>(v.payments||[]).reduce((a,p)=>a+p.amount,0);
 const rest=v=>total(v)-paid(v);
-const profit=v=>act(v).reduce((a,l)=>a+l.qty*(l.price-l.cost),0);
+const profit=v=>act(v).reduce((a,l)=>a+l.qty*(l.price-l.cost),0)-discOf(v);
 const sold=id=>D.invoices.reduce((a,v)=>a+act(v).reduce((b,l)=>b+(l.mid===id?l.qty:0),0),0);
 const left=m=>m.qty-sold(m.id);
 const M=id=>D.models.find(m=>m.id===id)||{name:'موديل محذوف'};
@@ -389,11 +390,11 @@ statement(id){const c=C(id),inv=sorted().filter(v=>v.cid===id),r=sum(inv,rest),p
  <div class="wrap"><table>${inv.map(v=>`<tr><td>${esc(v.no||'—')}</td><td>${esc(v.date||'—')}</td><td>${f(total(v))}</td><td>${status(v)}</td><td><button class="btn g s" data-a="view" data-id="${v.id}">عرض</button></td></tr>`).join('')}</table></div>
  <div class="row" style="margin-top:14px">${p?`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(`أهلاً ${c.name}\nرصيد حسابك: ${r<0?'لك':'عليك'} ${f(Math.abs(r))} جنيه`)}">إرسال الرصيد واتساب</a>`:''}<button class="btn g" data-a="cust" data-id="${id}">تعديل</button>${custOwe(id)>0?`<button class="btn" data-a="custPay" data-id="${id}">تحصيل دفعة</button>`:''}<button class="btn g" data-a="oldDebt" data-id="${id}">إضافة حساب قديم</button><button class="btn g" data-a="close">إغلاق</button></div>`)},
 view(id){const v=D.invoices.find(x=>x.id===id);if(!v)return;const c=C(v.cid);
- const text=`فاتورة ${v.no||''} - ${v.date||''}\nالعميل: ${c.name}\n`+v.lines.map(l=>`${full(l)}: ${l.qty} × ${f(l.price)} = ${f(l.qty*l.price)}`).join('\n')+(addOf(v)?`\nمصاريف الشحن: ${f(addOf(v))}`:'')+`\nالإجمالي: ${f(total(v))}\nالمدفوع: ${f(paid(v))}\nالمتبقي: ${f(rest(v))}`+(v.ship?`\nشحن: ${v.ship.company} - بوليصة ${v.ship.bill}`:'');
+ const text=`فاتورة ${v.no||''} - ${v.date||''}\nالعميل: ${c.name}\n`+v.lines.map(l=>`${full(l)}: ${l.qty} × ${f(l.price)} = ${f(l.qty*l.price)}`).join('\n')+(discOf(v)?`\nالخصم: ${f(discOf(v))}`:'')+(addOf(v)?`\nمصاريف الشحن: ${f(addOf(v))}`:'')+`\nالإجمالي: ${f(total(v))}\nالمدفوع: ${f(paid(v))}\nالمتبقي: ${f(rest(v))}`+(v.ship?`\nشحن: ${v.ship.company} - بوليصة ${v.ship.bill}`:'');
  const p=(c.phone||'').replace(/\D/g,'');
  open_(`<h3>فاتورة ${esc(v.no||'بدون رقم')} — ${esc(c.name)} ${status(v)}</h3><p class="mu">${esc(v.date||'بدون تاريخ')}</p>
  <div class="wrap"><table><tr><th>الموديل</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>${v.lines.map(l=>`<tr><td>${esc(full(l))}</td><td>${l.qty}</td><td>${f(l.price)}</td><td>${f(l.qty*l.price)}</td></tr>`).join('')}</table></div>
- ${addOf(v)?`<p class="mu">منهم مصاريف شحن ${f(addOf(v))}</p>`:''}<p style="margin:12px 0">الإجمالي <b>${f(total(v))}</b> · المدفوع <b class="ok">${f(paid(v))}</b> · المتبقي <b class="wa">${f(rest(v))}</b></p>
+ ${discOf(v)?`<p class="ok">خصم ${f(discOf(v))}</p>`:''}${addOf(v)?`<p class="mu">منهم مصاريف شحن ${f(addOf(v))}</p>`:''}<p style="margin:12px 0">الإجمالي <b>${f(total(v))}</b> · المدفوع <b class="ok">${f(paid(v))}</b> · المتبقي <b class="wa">${f(rest(v))}</b></p>
  ${v.ship?`<p style="margin:12px 0">${ic('send')} شحن مع <b>${esc(v.ship.company)}</b> · بوليصة <b>${esc(v.ship.bill)}</b> · المبلغ <b>${f(shipAmt(v))}</b></p>
  <div class="row" style="margin-bottom:12px">${pending(v)?`<button class="btn" data-a="collect" data-id="${id}">استلمت الفلوس من الشحن</button><button class="btn r" data-a="ret" data-id="${id}">رجعت مرتجع</button>`:returned(v)?`<button class="btn g" data-a="unship" data-id="${id}">إلغاء المرتجع</button>`:`<button class="btn g" data-a="unship" data-id="${id}">إلغاء التحصيل</button>`}</div>`:''}<div class="row">${rest(v)>0&&!pending(v)?`<button class="btn" data-a="pay" data-id="${id}">تحصيل دفعة</button>`:''}<button class="btn g" data-a="${v.old?'oldDebt':'newInv'}" data-id="${v.old?v.cid+'|'+id:id}">تعديل</button><button class="btn g" data-a="chCust" data-id="${id}">تغيير العميل</button><button class="btn g" data-a="copy">نسخ</button>${p?`<a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${p.startsWith('0')?'2'+p:p}?text=${encodeURIComponent(text)}">واتساب</a>`:''}<button class="btn r" data-a="delInv" data-id="${id}">حذف</button><button class="btn g" data-a="close">إغلاق</button></div>`);
  $('[data-a=copy]').dataset.t=text},
@@ -418,7 +419,8 @@ newInv(id){const old=D.invoices.find(x=>x.id===id);
  form(`<h3>${old?'تعديل فاتورة':'فاتورة جديدة'}</h3><div class="row" style="flex-wrap:nowrap"><label style="flex:1">رقم الفاتورة<input name="no" value="${esc(no)}"></label><label style="flex:1">التاريخ<input type="date" name="date" value="${old?old.date:today()}"></label></div>
  ${custInput(old?C(old.cid).name:'')}
  <div id="lines">${(groups.length?groups:[{q:{}}]).map(g=>line(g)).join('')}</div><button type="button" class="btn g s" data-a="addLine">+ موديل تاني</button>
- <p style="margin:12px 0;font-size:18px">الإجمالي: <b id="tot">0</b></p>
+ ${field('خصم (جنيه)','disc',old&&old.disc||'','number','min="0"')}
+ <p style="margin:12px 0;font-size:18px">الإجمالي بعد الخصم: <b id="tot">0</b></p>
  ${old?'':field('المدفوع الآن','paid',0,'number','min="0"')+paySelSup()}
  <label>التسليم<select name="delivery" ${old&&old.ship&&old.ship.status!=='pending'?'disabled':''}><option value="">تسليم مباشر</option><option value="ship" ${old&&old.ship?'selected':''}>شركة شحن</option></select></label>
  <div id="shipf" ${old&&old.ship&&old.ship.status==='pending'?'':'hidden'}><label>اسم شركة الشحن<input name="company" list="companies" value="${esc(old&&old.ship?old.ship.company:'')}"></label><datalist id="companies">${[...new Set(D.invoices.filter(v=>v.ship).map(v=>v.ship.company))].map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
@@ -432,7 +434,8 @@ newInv(id){const old=D.invoices.find(x=>x.id===id);
    const want=(l,c)=>sum(lines,x=>x.mid===l.mid&&(!c||x.color===l.color)?x.qty:0);
    const short=lines.find(l=>{const m=M(l.mid);return want(l)>left(m)+before(l)||(tracked(m)&&want(l,1)>num(m.colors[l.color])-soldC(l.mid,l.color)+before(l,1))});
    if(short&&!el.dataset.force){el.dataset.force=1;el.querySelector('#warn').textContent=`الكمية المطلوبة من "${full(short)}" أكبر من المتاح. اضغط حفظ تاني لو متأكد.`;return false}
-   const pd=num(d.paid);
+   const pd=num(d.paid),disc=num(d.disc);
+   if(disc<0||disc>sum(lines,l=>l.qty*l.price)){el.querySelector('#warn').textContent='الخصم أكبر من إجمالي الفاتورة.';return false}
    let ship=old&&old.ship||null;
    if(!(ship&&ship.status!=='pending')){ship=null;if(d.delivery==='ship'){const bill=(d.bill||'').trim(),company=(d.company||'').trim();
      if(!company){el.querySelector('#warn').textContent='اكتب اسم شركة الشحن.';return false}
@@ -442,7 +445,7 @@ newInv(id){const old=D.invoices.find(x=>x.id===id);
   /* العميل حول للمورد على طول: تتخصم من حساب المورد */
    const sup=!old&&pd&&d.method.startsWith('to_')?d.method.slice(3):'',link=sup?uid():'';
    if(sup&&!await save('cash',link,{kind:'supplier',sup,method:'direct',note:'تحويل من العميل '+d.cname.trim(),amount:pd,date:d.date,at:Date.now()}))return false;
-  return save('invoices',old?id:uid(),{at:old?old.at||new Date(old.date+'T00:00').getTime():Date.now(),no:d.no.trim(),date:d.date,cid,lines,seq:old?old.seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:old?old.payments:pd?[{date:d.date,amount:pd,method:sup?'direct':d.method,...(sup?{link}:{})}]:[],...(ship?{ship}:{})})});
+  return save('invoices',old?id:uid(),{at:old?old.at||new Date(old.date+'T00:00').getTime():Date.now(),no:d.no.trim(),date:d.date,cid,lines,...(disc?{disc}:{}),seq:old?old.seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:old?old.payments:pd?[{date:d.date,amount:pd,method:sup?'direct':d.method,...(sup?{link}:{})}]:[],...(ship?{ship}:{})})});
  recalc()},
 addLine(){const r=$('.line');if(!r){A.newInv();return}const n=r.cloneNode(true);n.querySelector('select').value='';n.querySelector('[name=price]').value='';n.querySelector('.cq').innerHTML=colorInputs('');n.querySelector('.pc').checked=false;$('#lines').append(n)},
 rmLine(id,el){if(document.querySelectorAll('.line').length>1){el.closest('.line').remove();recalc()}},
@@ -551,12 +554,12 @@ document.addEventListener('input',e=>{const n=e.target.name;if(n==='shipAdd'){e.
 document.addEventListener('change',e=>{if(e.target.name==='addFee'){$('#feebox').hidden=!e.target.checked}if(e.target.name==='delivery'||e.target.name==='addFee')recalc()});
 document.addEventListener('change',e=>{if(e.target.id!=='csort')return;csort=e.target.value;try{localStorage.setItem('csort',csort)}catch(x){}$('#list').innerHTML=V.custList()});
 document.addEventListener('change',e=>{if(e.target.id!=='donly')return;donly=e.target.checked;$('#list').innerHTML=V.custList()});
-function recalc(){let t=0,c=0;document.querySelectorAll('.line').forEach(r=>{const p=num(r.querySelector('[name=price]').value);r.querySelectorAll('[data-c]').forEach(i=>{const n=num(i.value)*unit(r);c+=n;t+=n*p})});const e=$('#tot');if(e)e.textContent=f(t)+' ('+f(c)+' قطعة = '+qf(c)+')';
+function recalc(){let t=0,c=0;document.querySelectorAll('.line').forEach(r=>{const p=num(r.querySelector('[name=price]').value);r.querySelectorAll('[data-c]').forEach(i=>{const n=num(i.value)*unit(r);c+=n;t+=n*p})});t=Math.max(0,t-num(($('#dlg [name=disc]')||{}).value));const e=$('#tot');if(e)e.textContent=f(t)+' ('+f(c)+' قطعة = '+qf(c)+')';
   const a=$('#dlg [name=shipAdd]');if(!a)return;const pdEl=$('#dlg [name=paid]'),old=D.invoices.find(x=>x.no===($('#dlg [name=no]')||{}).value&&x.ship),
   base=Math.max(0,t-(pdEl?num(pdEl.value):old?paid(old):0));if(!a.dataset.manual)a.value=shipFee(base);
   $('#billtot').textContent=f(base+($('#dlg [name=addFee]').checked?num(a.value):0))}
 document.addEventListener('click',e=>{const p=e.target.closest('[data-p]');if(p){page=p.dataset.p;q='';render();scrollTo(0,0);return}const a=e.target.closest('[data-a]');if(a)A[a.dataset.a](a.dataset.id,a)});
-document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('#list').innerHTML=page==='inv'?V.invList():page==='ship'?V.shipList():V.custList()}if(e.target.closest('.line:not(.pline)'))recalc();if(/^(on_|q_)/.test(e.target.name||'')){const el=e.target.form;if(e.target.name.startsWith('q_')&&e.target.value)el['on_'+e.target.name.slice(2)].checked=true;const n=COL.reduce((a,[k])=>a+(el['on_'+k].checked?num(el['q_'+k].value):0),0);if(n)el.qty.value=n}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('#list').innerHTML=page==='inv'?V.invList():page==='ship'?V.shipList():V.custList()}if(e.target.closest('.line:not(.pline)')||e.target.name==='disc')recalc();if(/^(on_|q_)/.test(e.target.name||'')){const el=e.target.form;if(e.target.name.startsWith('q_')&&e.target.value)el['on_'+e.target.name.slice(2)].checked=true;const n=COL.reduce((a,[k])=>a+(el['on_'+k].checked?num(el['q_'+k].value):0),0);if(n)el.qty.value=n}});
 let drag=null;
 document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('.mdl');if(c){drag=c.dataset.mid;e.dataTransfer.setData('text/plain',drag)}});
 document.addEventListener('dragover',e=>{if(drag&&e.target.closest('.mdl'))e.preventDefault()});
