@@ -220,7 +220,7 @@ async function remove(col,id){try{await db.doc(col+'/'+id).delete();toast('تم 
 const kpi=(t,v,i,c,s='')=>`<div class="card kpi"><div class="ic" style="background:${c}">${ic(i)}</div><div><small>${t}</small><b>${v}</b><small>${s}</small></div></div>`;
 const bars=(rows,unit='')=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(([n,v])=>`<div class="bar"><span>${esc(n)}</span><div class="tr"><i style="width:${Math.max(0,v)/mx*100}%"></i></div><b>${f(v)}${unit}</b></div>`).join('')||'<p class="mu">لا توجد بيانات</p>'};
 const head=(t,b='')=>`<header><h1>${t}</h1><div class="row">${b}</div></header>`;
-const newBtn=`<button class="btn" data-a="newInv">${ic('plus')}فاتورة جديدة</button>`;
+const newBtn=`<button class="btn" data-a="newInv">${ic('plus')}فاتورة جديدة</button><button class="btn" data-a="scanInv">📷 صوّر فاتورة</button>`;
 const table=(h,rows)=>`<div class="card wrap"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.join('')||`<tr><td colspan="${h.length}" class="mu">لا توجد بيانات</td></tr>`}</table></div>`;
 const liveFee=()=>true;
 const feeSum=()=>sum(D.cash.filter(x=>x.kind==='fee'&&liveFee(x)),x=>x.amount);
@@ -598,11 +598,103 @@ const fail=()=>$('#main').innerHTML='<div class="card">تعذر تحميل ال�
 })();
 </script>
 <script>
+/* صوّر الفاتورة: Gemini يقرا الصورة ويملا فاتورة جديدة، والحفظ بإيد صاحب المحل بعد المراجعة */
+(()=>{
+const SDK='https://www.gstatic.com/firebasejs/13.5.1/', MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite'];
+let ai=null;
+async function connect(key){
+  if(ai&&ai.key===key)return ai;
+  const [app,check,lib]=await Promise.all(['firebase-app.js','firebase-app-check.js','firebase-ai.js'].map(f=>import(SDK+f)));
+  const a=app.getApps().find(x=>x.name==='scan')||app.initializeApp(firebase.app().options,'scan');
+  try{check.initializeAppCheck(a,{provider:new check.ReCaptchaEnterpriseProvider(key),isTokenAutoRefreshEnabled:true})}catch(e){}
+  return ai={key,lib,svc:lib.getAI(a,{backend:new lib.GoogleAIBackend()})};
+}
+async function realRead(data,names){
+  const {lib,svc}=await connect(fset().scanKey), S=lib.Schema;
+  const schema=S.object({properties:{no:S.string(),date:S.string(),customer:S.string(),total:S.number(),
+    lines:S.array({items:S.object({properties:{text:S.string(),model:S.string(),count:S.number(),price:S.number(),amount:S.number()}})})}});
+  const ask=`دي صورة فاتورة بيع بنطلونات مكتوبة بخط الإيد بالعربي. اقرا الصفحة اللي قدام بس (تجاهل الورقة الوردي والكتابة المعكوسة).
+no: رقم الفاتورة المطبوع من غير أصفار في الأول. date: التاريخ بصيغة YYYY-MM-DD. customer: الاسم بعد "مطلوب من السيد". total: الإجمالي المكتوب بالإيد.
+lines: سطر لكل صنف: text = المكتوب في خانة الصنف زي ما هو، count = العدد (قطع)، price = الفئة، amount = إجمالي السطر.
+model = الاسم المطابق للصنف من القايمة دي بالحرف، ولو مش متأكد سيبه فاضي: ${JSON.stringify(names)}
+الأرقام العربية (١٢٣) اكتبها 123. متخمنش حاجة مش مقرية: سيبها فاضية أو 0.`;
+  let last;
+  for(const model of MODELS){
+    try{const m=lib.getGenerativeModel(svc,{model,generationConfig:{responseMimeType:'application/json',responseSchema:schema,temperature:0}});
+      const r=await m.generateContent([ask,{inlineData:{data,mimeType:'image/jpeg'}}]);return JSON.parse(r.response.text())}
+    catch(e){last=e}
+  }
+  throw last;
+}
+const small=file=>new Promise((ok,no)=>{const i=new Image(),u=URL.createObjectURL(file);
+  i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};
+  i.onerror=()=>no(new Error('الملف مش صورة'));i.src=u});
+
+/* يملا فورم "فاتورة جديدة" باللي اتقرا */
+function fill(x){
+  A.newInv();
+  const d=$('#dlg'), alias=fset().scanAlias||{}, q=s=>d.querySelector(s);
+  const lines=(x.lines||[]).filter(l=>num(l.count)>0||l.text);
+  const warns=[];
+  if(x.no){const no=String(x.no).replace(/^0+/,'');q('[name=no]').value=no;if(D.invoices.some(v=>v.no===no))warns.push(`فيه فاتورة برقم ${no} متسجلة قبل كده.`)}
+  if(/^\d{4}-\d\d-\d\d$/.test(x.date))q('[name=date]').value=x.date;
+  if(x.customer){const c=findCust(x.customer);q('[name=cname]').value=c?c.name:x.customer.trim();if(!c)warns.push('العميل ده مش في القايمة، هيتسجل جديد. راجع اسمه.')}
+  lines.slice(1).forEach(()=>A.addLine());
+  const rows=[...d.querySelectorAll('#lines .line')];
+  lines.forEach((l,i)=>{
+    const r=rows[i], name=norm(l.model||''), m=D.models.find(m=>m.id===alias[norm(l.text)])||D.models.find(m=>norm(m.name)===name);
+    r.dataset.want=num(l.count);r.dataset.text=l.text||'';r.dataset.price=num(l.price)||'';
+    r.querySelector('[name=price]').value=num(l.price)||'';r.querySelector('.pc').checked=true;
+    const sel=r.querySelector('select');sel.value=m?m.id:'';
+    r.querySelector('.cq').innerHTML=colorInputs(sel.value,{},1);
+    r.insertAdjacentHTML('afterbegin',`<p class="mu scanline">من الصورة: <b>${esc(l.text||'—')}</b> · ${f(num(l.count))} قطعة × ${f(num(l.price))} <b class="got"></b></p>`);
+    if(num(l.amount)&&num(l.count)*num(l.price)!==num(l.amount))warns.push(`سطر "${l.text}": العدد × السعر مش بيساوي ${f(num(l.amount))}.`);
+  });
+  const sum_=sum(lines,l=>num(l.count)*num(l.price));
+  if(num(x.total)&&sum_!==num(x.total))warns.push(`مجموع السطور ${f(sum_)} والإجمالي المكتوب ${f(num(x.total))}.`);
+  d.querySelector('h3').insertAdjacentHTML('afterend',`<div class="card" style="margin-bottom:10px"><b>راجع البيانات واختار الألوان (بالقطعة).</b>${warns.map(w=>`<p class="bad">⚠️ ${esc(w)}</p>`).join('')}</div>`);
+  const count=()=>rows.forEach(r=>{const e=r.querySelector('.got');if(!e)return;const u=r.querySelector('.pc').checked?1:4,got=sum([...r.querySelectorAll('[data-c]')],i=>num(i.value)*u),want=num(r.dataset.want);e.textContent=` — اخترت ${f(got)} من ${f(want)}`;e.className='got '+(got===want?'ok':'bad')});
+  /* تغيير الموديل بإيدك ميمسحش السعر اللي في الفاتورة */
+  d.querySelector('form').addEventListener('change',e=>{const r=e.target.closest('.line');if(!r||e.target.name!=='mid'||!r.dataset.price)return;setTimeout(()=>{r.querySelector('[name=price]').value=r.dataset.price;recalc()})});
+  d.querySelector('form').addEventListener('input',count);d.querySelector('form').addEventListener('change',()=>setTimeout(count));count();recalc();
+  const save_=d.onsubmit;
+  d.onsubmit=async e=>{
+    e.preventDefault();count();
+    const live=rows.filter(r=>r.isConnected), bad=live.filter(r=>r.querySelector('.got.bad')), sig=bad.map(r=>r.querySelector('.got').textContent).join();
+    if(bad.length&&d.dataset.okSig!==sig){d.dataset.okSig=sig;q('#warn').textContent='عدد الألوان مش مطابق للعدد اللي في الفاتورة. لو متأكد دوس حفظ تاني.';return}
+    const learn={};live.forEach(r=>{const id=r.querySelector('select').value;if(id&&r.dataset.text)learn[norm(r.dataset.text)]=id});
+    await save_(e);
+    if(!d.open&&Object.keys(learn).length)save('meta','settings',{...fset(),scanAlias:{...alias,...learn}});
+  };
+  delete d.dataset.okSig;
+}
+
+function setup(msg=''){form(`<h3>تفعيل تصوير الفواتير</h3>${msg?`<p class="bad">${esc(msg)}</p>`:''}<p class="mu" style="margin-bottom:10px">الزق هنا مفتاح reCAPTCHA Enterprise (Site key) بعد ما تعمله من Google.</p>${field('المفتاح','scanKey',fset().scanKey||'','text','required dir="ltr" autocomplete="off"')}${foot()}`,d=>save('meta','settings',{...fset(),scanKey:d.scanKey.trim()}))}
+A.scanSet=()=>setup();
+A.scanInv=()=>{
+  if(!fset().scanKey&&!window.scanRead)return setup();
+  const i=document.createElement('input');i.type='file';i.accept='image/*';
+  i.onchange=async()=>{
+    if(!i.files[0])return;
+    open_('<h3>بقرا الفاتورة…</h3><p class="mu">استنى شوية.</p><div class="row" style="margin-top:14px"><button type="button" class="btn g" data-a="close">إلغاء</button></div>');
+    const d=$('#dlg'),mark=d.firstElementChild;
+    try{const x=await (window.scanRead||realRead)(await small(i.files[0]),D.models.map(m=>m.name));
+      if(!d.open||d.firstElementChild!==mark)return;
+      if(!x.lines||!x.lines.length)throw new Error('ملقتش أصناف في الصورة');
+      fill(x);
+    }catch(e){if(!d.open||d.firstElementChild!==mark)return;
+      open_(`<h3>معرفتش أقرا الفاتورة</h3><p>جرب صورة أوضح ومفرودة، واتأكد إن النت شغال.</p><p class="mu" dir="ltr" style="margin:10px 0;word-break:break-word">${esc(String(e.message||e).slice(0,300))}</p><div class="row"><button type="button" class="btn" data-a="scanInv">جرب تاني</button><button type="button" class="btn g" data-a="scanSet">مفتاح التفعيل</button><button type="button" class="btn g" data-a="close">إغلاق</button></div>`)}
+  };
+  i.click();
+};
+})();
+</script>
+<script>
 /* صفحة الطلبات (النسخة الأونلاين بس): بتنشر المتاح للزبون وتستقبل طلباته */
 (()=>{
 const fs=()=>firebase.firestore();
 let ORDERS=[],started=false,published=null,busy=false;
-const shop=()=>{const c={open:true,wa:'',deposit:0,showPrice:true,...(fset().shopCfg||{})};
+const shop=()=>{const c={open:true,wa:'',deposit:0,showPrice:true,offPer:1000,offAmt:50,season:'halloween',...(fset().shopCfg||{})};
   /* كانت رقم واحد لكل طريقة، بقت قايمة */
   c.wa=c.wa||'01030518271';
   c.nums=c.nums||['voda','insta'].filter(t=>c[t]).map(t=>({id:t,t,v:c[t],on:true}));return c};
@@ -638,7 +730,7 @@ const stamp=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;re
 
 /* المتاح: أسماء وصور وأسعار وألوان بس، من غير تكلفة ولا عملاء */
 async function catalog(){
-  const c=shop(),out={info:{name:appName(),wa:c.wa,tg:c.tg||'',ig:c.ig||'',tt:c.tt||'',icons:c.icons||{},nums:c.nums.filter(n=>n.on).map(n=>({id:n.id,t:n.t,v:n.v})),voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open}};
+  const c=shop(),out={info:{name:appName(),wa:c.wa,tg:c.tg||'',ig:c.ig||'',tt:c.tt||'',icons:c.icons||{},nums:c.nums.filter(n=>n.on).map(n=>({id:n.id,t:n.t,v:n.v})),voda:on(c,'voda'),insta:on(c,'insta'),deposit:num(c.deposit),open:!!c.open,offPer:num(c.offPer),offAmt:num(c.offAmt),season:c.season||''}};
   const list=[];
   for(const m of D.models){
     const keys=hasCol(m).length?hasCol(m):COL.map(x=>x[0]).filter(k=>k!=='olive');
@@ -692,6 +784,8 @@ setInterval(()=>{if(ready.size===6){listen();publish()}},3000);
 const linesOf=o=>(Array.isArray(o.items)?o.items:[]).map(i=>{const m=D.models.find(x=>x.id===i.mid),qty=Math.min(1000,Math.floor(num(i.sets)))*4;
   return m&&qty>0&&COL.some(c=>c[0]===i.color)?{mid:m.id,color:i.color,qty,price:num(m.price),cost:num(m.cost)}:null}).filter(Boolean);
 const sumOf=l=>sum(l,x=>x.qty*x.price);
+/* خصم طلبات الموقع: مبلغ ثابت على كل شريحة كاملة */
+const offOf=t=>{const c=shop(),per=num(c.offPer);return per>0?Math.min(t,Math.floor(t/per)*num(c.offAmt)):0};
 const waNum=p=>{p=String(p||'').replace(/\D/g,'');return p.startsWith('0')?'2'+p:p};
 
 document.head.insertAdjacentHTML('beforeend','<style>@media(max-width:760px){#nav{overflow-x:auto}#nav button{flex:1 0 auto;min-width:54px}}</style>');
@@ -708,7 +802,7 @@ V.orders=()=>{
     return `<div class="card"><h3>${esc(o.name)} · <span dir="ltr">${esc(o.phone)}</span></h3><p class="mu">طلب رقم ${esc(o.id.slice(-5))} · ${esc(new Date(o.at).toLocaleString('ar-EG'))} · ${esc(o.address||'')}</p>
     ${l.map(x=>`<p>${esc(full(x))}: <b>${esc(qf(x.qty))}</b> × ${f(x.price)}</p>`).join('')||'<p class="bad">الموديلات دي مش موجودة</p>'}
     ${c.nums.some(n=>n.id===o.num)?`<p>حوّل على: <b dir="ltr">${esc(c.nums.find(n=>n.id===o.num).v)}</b></p>`:''}
-    <p style="margin:8px 0">الإجمالي <b>${f(sumOf(l))}</b> · العربون على <b>${o.method==='insta'?'إنستا':'فودافون كاش'}</b> من <span dir="ltr">${esc(o.from||'—')}</span></p>
+    <p style="margin:8px 0">الإجمالي <b>${f(sumOf(l)-offOf(sumOf(l)))}</b>${offOf(sumOf(l))?` <span class="ok">(بعد خصم ${f(offOf(sumOf(l)))})</span>`:''} · العربون على <b>${o.method==='insta'?'إنستا':'فودافون كاش'}</b> من <span dir="ltr">${esc(o.from||'—')}</span></p>
     <div class="row">${l.length?`<button class="btn" data-a="orderOk" data-id="${esc(o.id)}">العربون وصل ← اعمل فاتورة</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="https://wa.me/${esc(waNum(o.phone))}">واتساب</a><button class="btn r" data-a="orderNo" data-id="${esc(o.id)}">امسح الطلب</button></div></div>`}).join('')
   :'<div class="card mu">مفيش طلبات دلوقتي.</div>');
 };
@@ -717,9 +811,11 @@ Object.assign(A,{
   shopCfg(){const c=shop();form(`<h3>إعدادات صفحة الزبون</h3>
     ${field('رقم الواتساب بتاعك','wa',c.wa,'text','required dir="ltr"')}
     ${field('العربون المطلوب (جنيه)','deposit',c.deposit,'number','min="0"')}
+    <div class="row" style="flex-wrap:nowrap">${field('خصم (جنيه)','offAmt',c.offAmt,'number','min="0"')}${field('على كل (جنيه)','offPer',c.offPer,'number','min="0"')}</div>
+    <label>شكل صفحة الزبون<select name="season">${[['','العادي'],['halloween','هالوين 🎃'],['newyear','رأس السنة 🎄']].map(([k,n])=>`<option value="${k}" ${c.season===k?'selected':''}>${n}</option>`).join('')}</select></label>
         <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
     <label class="pcs"><input type="checkbox" name="open" ${c.open?'checked':''}> استقبل طلبات</label>${foot()}`,
-    d=>saveShop({wa:d.wa.trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open}))},
+    d=>saveShop({wa:d.wa.trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open,offAmt:num(d.offAmt),offPer:num(d.offPer),season:d.season}).then(ok=>{if(ok)publish();return ok}))},
   siteEdit(k){const c=shop(),has=isImg((c.icons||{})[k]);form(`<h3>${SITES[k]}</h3>${field(k==='wa'?'رقم الواتساب':'لينك الصفحة أو اسم المستخدم','v',c[k]||'','text',k==='wa'?'required dir="ltr"':'dir="ltr"')}
     <label>صورة اللوجو (لو عاوز تغيّرها)<input type="file" name="logo" accept="image/*"></label>${has?'<label class="pcs"><input type="checkbox" name="reset"> رجّع الأيقونة العادية</label>':''}<p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
       const icons={...(shop().icons||{})},file=el.querySelector('[name=logo]').files[0];
@@ -731,10 +827,10 @@ Object.assign(A,{
   async numToggle(id){await saveShop({nums:shop().nums.map(n=>n.id===id?{...n,on:!n.on}:n)});publish()},
   async numDel(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد؟';return}await saveShop({nums:shop().nums.filter(n=>n.id!==id)});publish()},
   async orderNo(id,el){if(!el.dataset.c){el.dataset.c=1;el.textContent='تأكيد المسح؟';return}await fs().collection('orders').doc(id).delete()},
-  orderOk(id){const o=ORDERS.find(x=>x.id===id);if(!o)return;const lines=linesOf(o),t=sumOf(lines);
+  orderOk(id){const o=ORDERS.find(x=>x.id===id);if(!o)return;const lines=linesOf(o),disc=offOf(sumOf(lines)),t=sumOf(lines)-disc;
     const num_=shop().nums.find(n=>n.id===o.num),wal=walletOf(num_)||(o.method==='insta'?'insta':'voda');
     const short=lines.filter(x=>setsOf(M(x.mid),x.color)*4<x.qty).map(full);
-    form(`<h3>تأكيد طلب ${esc(o.name)}</h3><p>الإجمالي <b>${f(t)}</b></p>${short.length?`<p class="bad">خد بالك: المتاح أقل من المطلوب في ${esc(short.join('، '))}</p>`:''}
+    form(`<h3>تأكيد طلب ${esc(o.name)}</h3><p>الإجمالي <b>${f(t)}</b>${disc?` <span class="ok">بعد خصم الموقع ${f(disc)}</span>`:''}</p>${short.length?`<p class="bad">خد بالك: المتاح أقل من المطلوب في ${esc(short.join('، '))}</p>`:''}
     <p class="mu">اتأكد من الفلوس في محفظتك الأول، متعتمدش على الصورة.</p>
     ${field('العربون اللي وصل','paid',shop().deposit||'','number','required min="0"')}${num_?`<p>الزبون اختار يحول على <b dir="ltr">${esc(num_.v)}</b></p>`:''}${placeSel(wal,'العربون راح فين؟')}${field('تاريخ التحويل','pdate',today(),'date','required')}
     <label class="pcs"><input type="checkbox" name="ship"> هيتشحن (افتح الفاتورة أضيف الشحن)</label><p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
@@ -744,7 +840,7 @@ Object.assign(A,{
       if(!cid){cid=uid();if(!await save('customers',cid,{name:String(o.name).trim().slice(0,60),phone,address:String(o.address||'').slice(0,150),note:'من صفحة الطلبات'}))return false}
       const last=sorted().find(v=>num(v.no)),nid=uid(),date=today();
       const sup=d.method.startsWith('to_'),pdate=d.pdate||date;
-      const inv={at:Date.now(),no:String(last?num(last.no)+1:1),date,cid,lines,seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:paid&&!sup?[{date:pdate,amount:paid,method:d.method}]:[]};
+      const inv={at:Date.now(),no:String(last?num(last.no)+1:1),date,cid,lines,...(disc?{disc}:{}),seq:Math.max(0,...D.invoices.map(v=>v.seq||0))+1,payments:paid&&!sup?[{date:pdate,amount:paid,method:d.method}]:[]};
       if(!await save('invoices',nid,inv))return false;
       /* رقم مورد: الفلوس متدخلش الخزنة، بتتخصم من اللي علينا ليه */
       if(paid&&sup&&!await payInvoices([{...inv,id:nid}],{method:d.method,amount:paid,date:pdate},String(o.name).trim().slice(0,60)+(num_?' على رقم '+num_.v:'')))return false;
