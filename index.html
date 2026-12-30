@@ -792,7 +792,8 @@ document.head.insertAdjacentHTML('beforeend','<style>@media(max-width:760px){#na
 PAGES.splice(1,0,['orders','الطلبات','doc']);
 V.orders=()=>{
   const c=shop();
-  return head('الطلبات',`<button class="btn" data-a="shopCfg">إعدادات صفحة الزبون</button>`)+
+  const d_=shop(),offCard=`<div class="card"><p style="margin-bottom:8px">🏷️ خصم الموقع: <b>${num(d_.offAmt)&&num(d_.offPer)?`${f(d_.offAmt)} جنيه على كل ${f(d_.offPer)} جنيه`:'مفيش خصم'}</b></p><button class="btn" data-a="offCfg">تعديل الخصم والشكل</button></div>`;
+  return head('الطلبات',`<button class="btn" data-a="shopCfg">إعدادات صفحة الزبون</button>`)+offCard+
   `<div class="card"><b>لينك الزبون:</b> <a href="${esc(link())}" target="_blank" dir="ltr">${esc(link())}</a><div class="row" style="margin-top:10px"><button class="btn g s" data-a="copyLink">نسخ اللينك</button></div>${c.wa?'':'<p class="bad">اكتب رقم الواتساب من "إعدادات صفحة الزبون" وضيف أرقام التحويل قبل ما تبعت اللينك لحد.</p>'}</div>`+
   `<div class="card"><h3>أرقام التحويل</h3><p class="mu">الزبون بيشوف الأرقام الشغالة بس.</p>${Object.entries(KIND).map(([t,n])=>`<div class="row" style="justify-content:space-between;margin-top:14px"><b>${n}</b><button class="btn s" data-a="numAdd" data-id="${t}">+ رقم جديد</button></div>
    ${c.nums.filter(x=>x.t===t).map(x=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#eee);padding:8px 0"><span><b dir="ltr">${esc(x.v)}</b> <span class="tag ${x.on?'ok':'bad'}">${x.on?'شغال':'واقف'}</span><br>${walletOf(x)?`<small class="mu">يدخل في: ${esc(walletName(x.wallet))}</small>`:'<small class="bad">مش مربوط بمحفظة، دوس تعديل</small>'}</span><span class="row"><button class="btn g s" data-a="numEdit" data-id="${esc(x.id)}">تعديل</button><button class="btn g s" data-a="numToggle" data-id="${esc(x.id)}">${x.on?'وقّفه':'شغّله'}</button><button class="btn r s" data-a="numDel" data-id="${esc(x.id)}">امسح</button></span></div>`).join('')||'<p class="mu">مفيش أرقام.</p>'}
@@ -816,6 +817,10 @@ Object.assign(A,{
         <label class="pcs"><input type="checkbox" name="showPrice" ${c.showPrice?'checked':''}> الزبون يشوف الأسعار</label>
     <label class="pcs"><input type="checkbox" name="open" ${c.open?'checked':''}> استقبل طلبات</label>${foot()}`,
     d=>saveShop({wa:d.wa.trim(),deposit:num(d.deposit),showPrice:!!d.showPrice,open:!!d.open,offAmt:num(d.offAmt),offPer:num(d.offPer),season:d.season}).then(ok=>{if(ok)publish();return ok}))},
+  offCfg(){const c=shop();form(`<h3>خصم الموقع وشكل الصفحة</h3>
+    ${field('الخصم (جنيه)','offAmt',c.offAmt,'number','min="0"')}${field('على كل (جنيه)','offPer',c.offPer,'number','min="0"')}<p class="mu">علشان تلغي الخصم خلي الخصم 0.</p>
+    <label>شكل صفحة الزبون<select name="season">${[['','العادي'],['halloween','هالوين 🎃'],['newyear','رأس السنة 🎄']].map(([k,n])=>`<option value="${k}" ${c.season===k?'selected':''}>${n}</option>`).join('')}</select></label>${foot()}`,
+    d=>saveShop({offAmt:num(d.offAmt),offPer:num(d.offPer),season:d.season}).then(ok=>{if(ok)publish();return ok}))},
   siteEdit(k){const c=shop(),has=isImg((c.icons||{})[k]);form(`<h3>${SITES[k]}</h3>${field(k==='wa'?'رقم الواتساب':'لينك الصفحة أو اسم المستخدم','v',c[k]||'','text',k==='wa'?'required dir="ltr"':'dir="ltr"')}
     <label>صورة اللوجو (لو عاوز تغيّرها)<input type="file" name="logo" accept="image/*"></label>${has?'<label class="pcs"><input type="checkbox" name="reset"> رجّع الأيقونة العادية</label>':''}<p class="bad" id="warn"></p>${foot()}`,async(d,el)=>{
       const icons={...(shop().icons||{})},file=el.querySelector('[name=logo]').files[0];
